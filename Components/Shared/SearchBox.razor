@@ -1,0 +1,18 @@
+<div class="search-box">
+    <span class="search-icon" aria-hidden="true">⌕</span>
+    <input class="form-control"
+           type="search"
+           value="@Value"
+           @oninput="HandleInput"
+           placeholder="@Placeholder"
+           aria-label="@Placeholder" />
+</div>
+
+@code {
+    [Parameter] public string Value { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Search...";
+
+    private Task HandleInput(ChangeEventArgs args) =>
+        ValueChanged.InvokeAsync(args.Value?.ToString() ?? string.Empty);
+}

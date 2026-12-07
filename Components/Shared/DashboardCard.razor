@@ -1,0 +1,19 @@
+<div class="dashboard-card">
+    <div class="dashboard-card-icon @Tone" aria-hidden="true">@Icon</div>
+    <div>
+        <p class="dashboard-card-label">@Title</p>
+        <strong class="dashboard-card-value">@Value</strong>
+        @if (!string.IsNullOrWhiteSpace(Detail))
+        {
+            <p class="dashboard-card-detail">@Detail</p>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter] public string Icon { get; set; } = string.Empty;
+    [Parameter] public string Value { get; set; } = "0";
+    [Parameter] public string? Detail { get; set; }
+    [Parameter] public string Tone { get; set; } = "blue";
+}

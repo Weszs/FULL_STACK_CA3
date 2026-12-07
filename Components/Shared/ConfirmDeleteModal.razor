@@ -1,0 +1,36 @@
+@if (Visible)
+{
+    <div class="modal-shell" role="presentation" @onclick="Cancel">
+        <div class="modal-card confirm-card"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="delete-title"
+             @onclick:stopPropagation="true">
+            <div class="confirm-icon" aria-hidden="true">!</div>
+            <h2 id="delete-title" class="h4">Delete @ItemName?</h2>
+            <p class="text-body-secondary">@Description</p>
+            <div class="d-flex justify-content-end gap-2 mt-4">
+                <button class="btn btn-light" disabled="@Busy" @onclick="Cancel">Cancel</button>
+                <button class="btn btn-danger" disabled="@Busy" @onclick="Confirm">
+                    @if (Busy)
+                    {
+                        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+                    }
+                    Delete
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string ItemName { get; set; } = "record";
+    [Parameter] public string Description { get; set; } = "This action cannot be undone.";
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+
+    private Task Cancel() => OnCancel.InvokeAsync();
+    private Task Confirm() => OnConfirm.InvokeAsync();
+}

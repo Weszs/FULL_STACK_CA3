@@ -1,0 +1,55 @@
+@inherits LayoutComponentBase
+@inject AuthService Auth
+@inject NavigationManager Navigation
+
+<div class="page-shell">
+    <AuthorizeView>
+        <Authorized>
+            <aside class="sidebar">
+                <NavMenu />
+            </aside>
+
+            <main>
+                <header class="topbar">
+                    <div>
+                        <p class="eyebrow mb-0">Rental management</p>
+                        <span class="topbar-subtitle">Keep every journey moving.</span>
+                    </div>
+                    <div class="user-menu">
+                        <span class="avatar">@Initial</span>
+                        <div class="user-copy d-none d-sm-block">
+                            <strong>@context.User.Identity?.Name</strong>
+                            <small>Administrator</small>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Logout">
+                            Sign out
+                        </button>
+                    </div>
+                </header>
+
+                <article class="content">
+                    @Body
+                </article>
+            </main>
+        </Authorized>
+        <NotAuthorized>
+            <main class="auth-main">@Body</main>
+        </NotAuthorized>
+    </AuthorizeView>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">×</span>
+</div>
+
+@code {
+    private string Initial => "A";
+
+    private void Logout()
+    {
+        Auth.Logout();
+        Navigation.NavigateTo("/login");
+    }
+}

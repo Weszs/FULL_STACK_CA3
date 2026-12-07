@@ -1,0 +1,32 @@
+@if (!string.IsNullOrWhiteSpace(Message))
+{
+    <div class="alert alert-@Tone alert-dismissible fade show d-flex align-items-center"
+         role="alert">
+        <span class="alert-symbol me-2" aria-hidden="true">@Symbol</span>
+        <span>@Message</span>
+        @if (Dismissible)
+        {
+            <button type="button"
+                    class="btn-close"
+                    aria-label="Close"
+                    @onclick="Dismiss"></button>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string? Message { get; set; }
+    [Parameter] public string Tone { get; set; } = "info";
+    [Parameter] public bool Dismissible { get; set; } = true;
+    [Parameter] public EventCallback OnDismiss { get; set; }
+
+    private string Symbol => Tone switch
+    {
+        "success" => "✓",
+        "danger" => "!",
+        "warning" => "!",
+        _ => "i"
+    };
+
+    private Task Dismiss() => OnDismiss.InvokeAsync();
+}

@@ -1,0 +1,9 @@
+<div class="loading-state" role="status" aria-live="polite">
+    <div class="spinner-border text-primary" aria-hidden="true"></div>
+    <span class="visually-hidden">Loading</span>
+    <p class="text-body-secondary mt-3 mb-0">@Label</p>
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "Loading rental data...";
+}
