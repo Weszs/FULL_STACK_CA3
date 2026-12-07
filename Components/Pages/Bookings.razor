@@ -1,0 +1,351 @@
+@page "/bookings"
+@attribute [Authorize]
+@inject BookingService BookingsApi
+@inject CarService CarsApi
+@inject LocationService LocationsApi
+@inject AppStateService AppState
+
+<PageTitle>Bookings | DriveNow</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">Rental schedule</p>
+        <h1>Bookings</h1>
+        <p class="page-intro">Create rentals, review schedules, and prevent vehicle conflicts.</p>
+    </div>
+    <button class="btn btn-primary" @onclick="OpenBookingForm">
+        <span aria-hidden="true">＋</span> New booking
+    </button>
+</div>
+
+<AppAlert Message="@_message" Tone="@_messageTone" OnDismiss="() => _message = null" />
+
+<section class="panel">
+    <div class="toolbar">
+        <SearchBox Value="@_search"
+                   ValueChanged="value => _search = value"
+                   Placeholder="Search customer or vehicle..." />
+        <span class="record-count">@FilteredBookings.Count() bookings</span>
+    </div>
+
+    @if (_loading)
+    {
+        <LoadingSpinner Label="Loading rental bookings..." />
+    }
+    else if (!FilteredBookings.Any())
+    {
+        <EmptyState Icon="▣"
+                    Title="No bookings found"
+                    Message="Create a booking or try a different search." />
+    }
+    else
+    {
+        <div class="booking-list">
+            @foreach (var booking in FilteredBookings.OrderBy(item => item.StartDate))
+            {
+                var car = CarFor(booking.CarId);
+                var active = IsActive(booking);
+                <article class="booking-row">
+                    <div class="booking-date-range">
+                        <div class="date-tile large">
+                            <strong>@booking.StartDate.Day</strong>
+                            <small>@booking.StartDate.ToString("MMM")</small>
+                        </div>
+                        <span class="range-line"></span>
+                        <div class="date-tile large">
+                            <strong>@booking.EndDate.Day</strong>
+                            <small>@booking.EndDate.ToString("MMM")</small>
+                        </div>
+                    </div>
+                    <div class="booking-customer">
+                        <span class="eyebrow mb-1">Customer</span>
+                        <strong>@booking.CustomerName</strong>
+                        <small>@BookingStatus(booking)</small>
+                    </div>
+                    <div class="booking-vehicle">
+                        <span class="eyebrow mb-1">Vehicle</span>
+                        <strong>@(car is null ? $"Car #{booking.CarId}" : $"{car.Make} {car.Model}")</strong>
+                        <small>@(car?.RegistrationNumber ?? "Vehicle details unavailable")</small>
+                    </div>
+                    <div class="booking-price text-end">
+                        <span class="eyebrow mb-1">Estimated total</span>
+                        <strong>
+                            @(car is null ? "—" : $"€{EstimateCost(booking, car):0.00}")
+                        </strong>
+                        <span class="status-badge @(active ? "active" : "upcoming")">
+                            @(active ? "Active" : booking.StartDate.Date > DateTime.Today ? "Upcoming" : "Completed")
+                        </span>
+                    </div>
+                    <button class="btn btn-sm btn-light text-danger"
+                            aria-label="Delete booking for @booking.CustomerName"
+                            @onclick="() => OpenDelete(booking)">
+                        Delete
+                    </button>
+                </article>
+            }
+        </div>
+    }
+</section>
+
+@if (_showForm)
+{
+    <div class="modal-shell" role="presentation" @onclick="CloseForm">
+        <div class="modal-card form-modal"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="booking-form-title"
+             @onclick:stopPropagation="true">
+            <div class="modal-heading">
+                <div>
+                    <p class="eyebrow">New rental</p>
+                    <h2 id="booking-form-title" class="h4 mb-0">Create booking</h2>
+                </div>
+                <button class="btn-close" aria-label="Close" @onclick="CloseForm"></button>
+            </div>
+
+            <AppAlert Message="@_formError" Tone="danger" OnDismiss="() => _formError = null" />
+
+            <EditForm Model="_draft" OnValidSubmit="CreateBookingAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="row g-3">
+                    <div class="col-12">
+                        <label class="form-label" for="customer">Customer name</label>
+                        <InputText id="customer" class="form-control"
+                                   @bind-Value="_draft.CustomerName"
+                                   placeholder="Full customer name" />
+                        <ValidationMessage For="() => _draft.CustomerName" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="location">Location</label>
+                        <InputSelect id="location" class="form-select" @bind-Value="_draft.LocationId">
+                            <option value="0">Select a location</option>
+                            @foreach (var location in _locations.OrderBy(item => item.Name))
+                            {
+                                <option value="@location.Id">@location.Name</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => _draft.LocationId" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="car">Vehicle</label>
+                        <InputSelect id="car" class="form-select" @bind-Value="_draft.CarId">
+                            <option value="0">Select a vehicle</option>
+                            @foreach (var car in _cars.OrderBy(item => item.Make).ThenBy(item => item.Model))
+                            {
+                                <option value="@car.Id">
+                                    @car.Make @car.Model (@car.RegistrationNumber)
+                                    @(!car.Available ? " — marked unavailable" : "")
+                                </option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => _draft.CarId" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="start">Pickup date</label>
+                        <InputDate id="start" class="form-control" @bind-Value="_draft.StartDate" />
+                        <ValidationMessage For="() => _draft.StartDate" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="end">Return date</label>
+                        <InputDate id="end" class="form-control" @bind-Value="_draft.EndDate" />
+                        <ValidationMessage For="() => _draft.EndDate" />
+                    </div>
+                </div>
+
+                @if (_draft.CarId > 0 && _draft.EndDate > _draft.StartDate)
+                {
+                    var selectedCar = CarFor(_draft.CarId);
+                    if (selectedCar is not null)
+                    {
+                        <div class="cost-preview">
+                            <span>Estimated rental total</span>
+                            <strong>€@EstimateCost(_draft, selectedCar).ToString("0.00")</strong>
+                        </div>
+                    }
+                }
+
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-light" @onclick="CloseForm">Cancel</button>
+                    <button class="btn btn-primary" type="submit" disabled="@_saving">
+                        @if (_saving)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2"
+                                  aria-hidden="true"></span>
+                        }
+                        Create booking
+                    </button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<ConfirmDeleteModal Visible="_bookingToDelete is not null"
+                    Busy="_deleting"
+                    ItemName="this booking"
+                    Description="Deleting the booking may make its vehicle available again."
+                    OnCancel="CancelDelete"
+                    OnConfirm="DeleteBookingAsync" />
+
+@code {
+    private List<Booking> _bookings = [];
+    private List<Car> _cars = [];
+    private List<Location> _locations = [];
+    private Booking _draft = new();
+    private Booking? _bookingToDelete;
+    private bool _loading = true;
+    private bool _showForm;
+    private bool _saving;
+    private bool _deleting;
+    private string _search = string.Empty;
+    private string? _message;
+    private string _messageTone = "success";
+    private string? _formError;
+
+    private IEnumerable<Booking> FilteredBookings => _bookings.Where(booking =>
+        string.IsNullOrWhiteSpace(_search)
+        || booking.CustomerName.Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || CarLabel(booking.CarId).Contains(_search, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        var failures = new List<string>();
+
+        try
+        {
+            _bookings = await BookingsApi.GetBookingsAsync();
+        }
+        catch (ApiException ex)
+        {
+            failures.Add(ex.Message);
+        }
+
+        try
+        {
+            _cars = await CarsApi.GetCarsAsync();
+        }
+        catch (ApiException ex)
+        {
+            failures.Add(ex.Message);
+        }
+
+        try
+        {
+            _locations = await LocationsApi.GetLocationsAsync();
+        }
+        catch (ApiException ex)
+        {
+            failures.Add(ex.Message);
+        }
+
+        if (failures.Count > 0)
+        {
+            SetMessage(string.Join(" ", failures), "danger");
+        }
+
+        _loading = false;
+    }
+
+    private void OpenBookingForm()
+    {
+        _draft = new Booking();
+        _formError = null;
+        _showForm = true;
+    }
+
+    private async Task CreateBookingAsync()
+    {
+        var overlaps = _bookings.Any(existing =>
+            existing.CarId == _draft.CarId
+            && _draft.StartDate.Date < existing.EndDate.Date
+            && _draft.EndDate.Date > existing.StartDate.Date);
+
+        if (overlaps)
+        {
+            _formError = "This vehicle is already booked during the selected dates.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await BookingsApi.AddBookingAsync(_draft);
+            _showForm = false;
+            SetMessage("The booking was created successfully.");
+            await LoadAsync();
+            AppState.NotifyDataChanged();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenDelete(Booking booking) => _bookingToDelete = booking;
+    private void CancelDelete() => _bookingToDelete = null;
+    private void CloseForm() => _showForm = false;
+
+    private async Task DeleteBookingAsync()
+    {
+        if (_bookingToDelete is null)
+        {
+            return;
+        }
+
+        _deleting = true;
+        try
+        {
+            await BookingsApi.DeleteBookingAsync(_bookingToDelete.Id);
+            _bookingToDelete = null;
+            SetMessage("The booking was deleted.");
+            await LoadAsync();
+            AppState.NotifyDataChanged();
+        }
+        catch (ApiException ex)
+        {
+            _bookingToDelete = null;
+            SetMessage(ex.Message, "danger");
+        }
+        finally
+        {
+            _deleting = false;
+        }
+    }
+
+    private Car? CarFor(int carId) => _cars.FirstOrDefault(car => car.Id == carId);
+
+    private string CarLabel(int carId)
+    {
+        var car = CarFor(carId);
+        return car is null ? $"Car #{carId}" : $"{car.Make} {car.Model} {car.RegistrationNumber}";
+    }
+
+    private static bool IsActive(Booking booking) =>
+        booking.StartDate.Date <= DateTime.Today
+        && booking.EndDate.Date >= DateTime.Today;
+
+    private static string BookingStatus(Booking booking) =>
+        IsActive(booking)
+            ? "In progress"
+            : booking.StartDate.Date > DateTime.Today
+                ? "Confirmed rental"
+                : "Rental completed";
+
+    private static decimal EstimateCost(Booking booking, Car car) =>
+        Math.Max(1, (booking.EndDate.Date - booking.StartDate.Date).Days) * car.DailyRate;
+
+    private void SetMessage(string message, string tone = "success")
+    {
+        _message = message;
+        _messageTone = tone;
+    }
+}

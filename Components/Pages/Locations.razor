@@ -1,0 +1,132 @@
+@page "/locations"
+@attribute [Authorize]
+@inject LocationService LocationsApi
+
+<PageTitle>Locations | DriveNow</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">Rental network</p>
+        <h1>Locations</h1>
+        <p class="page-intro">Browse DriveNow rental offices across the country.</p>
+    </div>
+    <span class="readonly-pill">Read-only directory</span>
+</div>
+
+<AppAlert Message="@_error" Tone="danger" OnDismiss="() => _error = null" />
+
+<section class="location-toolbar panel">
+    <SearchBox Value="@_search"
+               ValueChanged="value => _search = value"
+               Placeholder="Search by office, city, or county..." />
+    <span class="record-count">@FilteredLocations.Count() locations</span>
+</section>
+
+@if (_loading)
+{
+    <LoadingSpinner Label="Loading rental offices..." />
+}
+else if (!FilteredLocations.Any())
+{
+    <EmptyState Icon="⌖"
+                Title="No locations found"
+                Message="Try searching for another city or rental office." />
+}
+else
+{
+    <section class="location-grid">
+        @foreach (var location in FilteredLocations)
+        {
+            <article class="location-card">
+                <div class="location-visual" aria-hidden="true">
+                    <span class="map-line line-one"></span>
+                    <span class="map-line line-two"></span>
+                    <span class="location-pin">⌖</span>
+                </div>
+                <div class="location-card-body">
+                    <span class="eyebrow">Rental office #@location.Id</span>
+                    <h2 class="h5">@location.Name</h2>
+                    <p class="text-body-secondary">
+                        @(string.IsNullOrWhiteSpace(location.Address)
+                            ? "Address details are not supplied by the API."
+                            : location.Address)
+                    </p>
+                    <button class="btn btn-light w-100" @onclick="() => OpenDetails(location)">
+                        View location details <span class="ms-1">→</span>
+                    </button>
+                </div>
+            </article>
+        }
+    </section>
+}
+
+@if (_selected is not null)
+{
+    <div class="modal-shell" role="presentation" @onclick="CloseDetails">
+        <div class="modal-card location-modal"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="location-title"
+             @onclick:stopPropagation="true">
+            <button class="btn-close float-end"
+                    aria-label="Close"
+                    @onclick="CloseDetails"></button>
+            <div class="detail-pin" aria-hidden="true">⌖</div>
+            <p class="eyebrow">DriveNow rental office</p>
+            <h2 id="location-title" class="h3">@_selected.Name</h2>
+            <dl class="detail-list">
+                <div>
+                    <dt>Address</dt>
+                    <dd>@(string.IsNullOrWhiteSpace(_selected.Address)
+                        ? "Not supplied by the API"
+                        : _selected.Address)</dd>
+                </div>
+                <div>
+                    <dt>Phone</dt>
+                    <dd>@(string.IsNullOrWhiteSpace(_selected.Phone)
+                        ? "Not supplied by the API"
+                        : _selected.Phone)</dd>
+                </div>
+                <div>
+                    <dt>Location ID</dt>
+                    <dd>@_selected.Id</dd>
+                </div>
+            </dl>
+            <div class="readonly-note">
+                Location records are provided by the read-only Locations API.
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Location> _locations = [];
+    private Location? _selected;
+    private bool _loading = true;
+    private string _search = string.Empty;
+    private string? _error;
+
+    private IEnumerable<Location> FilteredLocations => _locations.Where(location =>
+        string.IsNullOrWhiteSpace(_search)
+        || $"{location.Name} {location.Address} {location.Phone}"
+            .Contains(_search, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _locations = await LocationsApi.GetLocationsAsync();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenDetails(Location location) => _selected = location;
+    private void CloseDetails() => _selected = null;
+}

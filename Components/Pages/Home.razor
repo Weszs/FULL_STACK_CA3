@@ -1,0 +1,213 @@
+@page "/"
+@attribute [Authorize]
+@inject CarService CarsApi
+@inject BookingService BookingsApi
+@inject LocationService LocationsApi
+@inject AppStateService AppState
+@implements IDisposable
+
+<PageTitle>Dashboard | DriveNow</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">Overview</p>
+        <h1>Fleet dashboard</h1>
+        <p class="page-intro">A live view of your cars, bookings, and rental offices.</p>
+    </div>
+    <button class="btn btn-outline-primary" @onclick="LoadAsync" disabled="@_loading">
+        @if (_loading)
+        {
+            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+        }
+        Refresh
+    </button>
+</div>
+
+<AppAlert Message="@_error" Tone="danger" OnDismiss="() => _error = null" />
+
+@if (_loading)
+{
+    <LoadingSpinner Label="Preparing your fleet overview..." />
+}
+else
+{
+    <section class="dashboard-grid" aria-label="Fleet statistics">
+        <DashboardCard Title="Total cars"
+                       Icon="◇"
+                       Value="@_cars.Count.ToString()"
+                       Detail="Across the DriveNow fleet"
+                       Tone="blue" />
+        <DashboardCard Title="Available now"
+                       Icon="✓"
+                       Value="@AvailableCars.ToString()"
+                       Detail="@AvailabilityDetail"
+                       Tone="green" />
+        <DashboardCard Title="Active bookings"
+                       Icon="▣"
+                       Value="@ActiveBookings.ToString()"
+                       Detail="Current and upcoming rentals"
+                       Tone="amber" />
+        <DashboardCard Title="Rental offices"
+                       Icon="⌖"
+                       Value="@_locations.Count.ToString()"
+                       Detail="Connected locations"
+                       Tone="purple" />
+    </section>
+
+    <section class="content-grid mt-4">
+        <div class="panel">
+            <div class="panel-header">
+                <div>
+                    <p class="eyebrow">Fleet snapshot</p>
+                    <h2 class="h5 mb-0">Recently listed cars</h2>
+                </div>
+                <a class="link-arrow" href="/cars">View all cars <span>→</span></a>
+            </div>
+
+            @if (_cars.Count == 0)
+            {
+                <EmptyState Icon="◇"
+                            Title="No cars to show"
+                            Message="Add a vehicle to start managing the fleet." />
+            }
+            else
+            {
+                <div class="compact-list">
+                    @foreach (var car in _cars.Take(5))
+                    {
+                        <div class="compact-list-item">
+                            <div class="vehicle-avatar">@car.Make.FirstOrDefault()</div>
+                            <div class="flex-grow-1">
+                                <strong>@car.Make @car.Model</strong>
+                                <small>@car.RegistrationNumber · @car.Year</small>
+                            </div>
+                            <span class="status-badge @(IsAvailable(car) ? "available" : "booked")">
+                                @(IsAvailable(car) ? "Available" : "Booked")
+                            </span>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <div>
+                    <p class="eyebrow">Schedule</p>
+                    <h2 class="h5 mb-0">Next bookings</h2>
+                </div>
+                <a class="link-arrow" href="/bookings">Manage <span>→</span></a>
+            </div>
+
+            @if (!_bookings.Any(b => b.EndDate.Date >= DateTime.Today))
+            {
+                <EmptyState Icon="▣"
+                            Title="No upcoming bookings"
+                            Message="New rentals will appear here." />
+            }
+            else
+            {
+                <div class="compact-list">
+                    @foreach (var booking in _bookings
+                        .Where(b => b.EndDate.Date >= DateTime.Today)
+                        .OrderBy(b => b.StartDate).Take(5))
+                    {
+                        <div class="compact-list-item">
+                            <div class="date-tile">
+                                <strong>@booking.StartDate.Day</strong>
+                                <small>@booking.StartDate.ToString("MMM")</small>
+                            </div>
+                            <div class="flex-grow-1">
+                                <strong>@booking.CustomerName</strong>
+                                <small>@CarLabel(booking.CarId)</small>
+                            </div>
+                            <small class="text-body-secondary">@BookingLength(booking) days</small>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private List<Car> _cars = [];
+    private List<Booking> _bookings = [];
+    private List<Location> _locations = [];
+    private bool _loading = true;
+    private string? _error;
+
+    private int AvailableCars => _cars.Count(IsAvailable);
+    private int ActiveBookings => _bookings.Count(
+        booking => booking.StartDate.Date <= DateTime.Today
+            && booking.EndDate.Date >= DateTime.Today);
+    private string AvailabilityDetail => _cars.Count == 0
+        ? "Fleet data is unavailable"
+        : $"{AvailableCars * 100 / _cars.Count}% of the fleet";
+
+    protected override async Task OnInitializedAsync()
+    {
+        AppState.Changed += HandleStateChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        var errors = new List<string>();
+
+        try
+        {
+            _cars = await CarsApi.GetCarsAsync();
+        }
+        catch (ApiException ex)
+        {
+            errors.Add($"Cars: {ex.Message}");
+        }
+
+        try
+        {
+            _bookings = await BookingsApi.GetBookingsAsync();
+        }
+        catch (ApiException ex)
+        {
+            errors.Add($"Bookings: {ex.Message}");
+        }
+
+        try
+        {
+            _locations = await LocationsApi.GetLocationsAsync();
+        }
+        catch (ApiException ex)
+        {
+            errors.Add($"Locations: {ex.Message}");
+        }
+
+        _loading = false;
+        _error = errors.Count == 0 ? null : string.Join(" ", errors);
+    }
+
+    private async void HandleStateChanged()
+    {
+        await LoadAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private string CarLabel(int carId)
+    {
+        var car = _cars.FirstOrDefault(item => item.Id == carId);
+        return car is null ? $"Car #{carId}" : $"{car.Make} {car.Model}";
+    }
+
+    private static int BookingLength(Booking booking) =>
+        Math.Max(1, (booking.EndDate.Date - booking.StartDate.Date).Days);
+
+    private bool IsAvailable(Car car) =>
+        car.Available && !_bookings.Any(booking =>
+            booking.CarId == car.Id
+            && booking.StartDate.Date <= DateTime.Today
+            && booking.EndDate.Date >= DateTime.Today);
+
+    public void Dispose() => AppState.Changed -= HandleStateChanged;
+}

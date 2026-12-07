@@ -1,0 +1,350 @@
+@page "/cars"
+@attribute [Authorize]
+@inject CarService CarsApi
+@inject BookingService BookingsApi
+@inject AppStateService AppState
+
+<PageTitle>Cars | DriveNow</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">Fleet management</p>
+        <h1>Cars</h1>
+        <p class="page-intro">Manage fleet details, availability, and daily rental rates.</p>
+    </div>
+    <button class="btn btn-primary" @onclick="OpenAdd">
+        <span aria-hidden="true">＋</span> Add car
+    </button>
+</div>
+
+<AppAlert Message="@_message" Tone="@_messageTone" OnDismiss="() => _message = null" />
+
+<section class="panel">
+    <div class="toolbar">
+        <SearchBox Value="@_search"
+                   ValueChanged="value => _search = value"
+                   Placeholder="Search make, model, or registration..." />
+        <div class="form-check form-switch filter-switch">
+            <InputCheckbox id="availableOnly" class="form-check-input" @bind-Value="_availableOnly" />
+            <label class="form-check-label" for="availableOnly">Available only</label>
+        </div>
+        <span class="record-count">@FilteredCars.Count() records</span>
+    </div>
+
+    @if (_loading)
+    {
+        <LoadingSpinner Label="Loading the DriveNow fleet..." />
+    }
+    else if (!FilteredCars.Any())
+    {
+        <EmptyState Icon="◇"
+                    Title="No cars found"
+                    Message="Try a different search or add a new vehicle." />
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle data-table">
+                <thead>
+                    <tr>
+                        <th>Vehicle</th>
+                        <th>Registration</th>
+                        <th>Year</th>
+                        <th>Fuel</th>
+                        <th>Daily rate</th>
+                        <th>Status</th>
+                        <th><span class="visually-hidden">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var car in FilteredCars)
+                    {
+                        <tr>
+                            <td>
+                                <div class="vehicle-cell">
+                                    <div class="vehicle-avatar">@car.Make.FirstOrDefault()</div>
+                                    <div>
+                                        <strong>@car.Make @car.Model</strong>
+                                        <small>Fleet car #@car.Id</small>
+                                    </div>
+                                </div>
+                            </td>
+                            <td><span class="registration">@car.RegistrationNumber</span></td>
+                            <td>@car.Year</td>
+                            <td>@car.FuelType</td>
+                            <td><strong>€@car.DailyRate.ToString("0.00")</strong></td>
+                            <td>
+                                <span class="status-badge @(IsAvailable(car) ? "available" : "booked")">
+                                    @(IsAvailable(car) ? "Available" : "Booked")
+                                </span>
+                            </td>
+                            <td class="text-end">
+                                <div class="table-actions">
+                                    <button class="btn btn-sm btn-light" @onclick="() => OpenEdit(car)">Edit</button>
+                                    <button class="btn btn-sm btn-light text-danger"
+                                            @onclick="() => OpenDelete(car)">Delete</button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@if (_showForm)
+{
+    <div class="modal-shell" role="presentation" @onclick="CloseForm">
+        <div class="modal-card form-modal"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="car-form-title"
+             @onclick:stopPropagation="true">
+            <div class="modal-heading">
+                <div>
+                    <p class="eyebrow">@(_editing ? "Update vehicle" : "New vehicle")</p>
+                    <h2 id="car-form-title" class="h4 mb-0">
+                        @(_editing ? "Edit car" : "Add a car")
+                    </h2>
+                </div>
+                <button class="btn-close" aria-label="Close" @onclick="CloseForm"></button>
+            </div>
+
+            <AppAlert Message="@_formError" Tone="danger" OnDismiss="() => _formError = null" />
+
+            <EditForm Model="_draft" OnValidSubmit="SaveCarAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="row g-3">
+                    <div class="col-md-7">
+                        <label class="form-label" for="registration">Registration number</label>
+                        <InputText id="registration" class="form-control"
+                                   @bind-Value="_draft.RegistrationNumber" />
+                        <ValidationMessage For="() => _draft.RegistrationNumber" />
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label" for="year">Year</label>
+                        <InputNumber id="year" class="form-control" @bind-Value="_draft.Year" />
+                        <ValidationMessage For="() => _draft.Year" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="make">Make</label>
+                        <InputText id="make" class="form-control" @bind-Value="_draft.Make" />
+                        <ValidationMessage For="() => _draft.Make" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="model">Model</label>
+                        <InputText id="model" class="form-control" @bind-Value="_draft.Model" />
+                        <ValidationMessage For="() => _draft.Model" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="dailyRate">Daily rate (€)</label>
+                        <InputNumber id="dailyRate" class="form-control" @bind-Value="_draft.DailyRate" />
+                        <ValidationMessage For="() => _draft.DailyRate" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="fuelType">Fuel type</label>
+                        <InputSelect id="fuelType" class="form-select" @bind-Value="_draft.FuelType">
+                            <option value="Petrol">Petrol</option>
+                            <option value="Diesel">Diesel</option>
+                            <option value="Hybrid">Hybrid</option>
+                            <option value="Electric">Electric</option>
+                        </InputSelect>
+                        <ValidationMessage For="() => _draft.FuelType" />
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check">
+                            <InputCheckbox id="available"
+                                           class="form-check-input"
+                                           @bind-Value="_draft.Available" />
+                            <label class="form-check-label" for="available">
+                                Available for bookings
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-light" @onclick="CloseForm">Cancel</button>
+                    <button class="btn btn-primary" type="submit" disabled="@_saving">
+                        @if (_saving)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2"
+                                  aria-hidden="true"></span>
+                        }
+                        @(_editing ? "Save changes" : "Add car")
+                    </button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<ConfirmDeleteModal Visible="_carToDelete is not null"
+                    Busy="_deleting"
+                    ItemName="@DeleteName"
+                    Description="The car can only be deleted when it has no active bookings."
+                    OnCancel="CancelDelete"
+                    OnConfirm="DeleteCarAsync" />
+
+@code {
+    private List<Car> _cars = [];
+    private List<Booking> _bookings = [];
+    private Car _draft = new();
+    private Car? _carToDelete;
+    private bool _loading = true;
+    private bool _showForm;
+    private bool _editing;
+    private bool _saving;
+    private bool _deleting;
+    private bool _availableOnly;
+    private string _search = string.Empty;
+    private string? _message;
+    private string _messageTone = "success";
+    private string? _formError;
+
+    private IEnumerable<Car> FilteredCars => _cars.Where(car =>
+        (!_availableOnly || IsAvailable(car))
+        && (string.IsNullOrWhiteSpace(_search)
+            || $"{car.RegistrationNumber} {car.Make} {car.Model}"
+                .Contains(_search, StringComparison.OrdinalIgnoreCase)));
+
+    private string DeleteName => _carToDelete is null
+        ? "this car"
+        : $"{_carToDelete.Make} {_carToDelete.Model}";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _cars = await CarsApi.GetCarsAsync();
+            try
+            {
+                _bookings = await BookingsApi.GetBookingsAsync();
+            }
+            catch (ApiException ex)
+            {
+                _bookings = [];
+                SetMessage(
+                    $"Cars loaded, but booking status could not be confirmed: {ex.Message}",
+                    "warning");
+            }
+        }
+        catch (ApiException ex)
+        {
+            SetMessage(ex.Message, "danger");
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenAdd()
+    {
+        _draft = new Car();
+        _editing = false;
+        _formError = null;
+        _showForm = true;
+    }
+
+    private void OpenEdit(Car car)
+    {
+        _draft = car.Copy();
+        _editing = true;
+        _formError = null;
+        _showForm = true;
+    }
+
+    private async Task SaveCarAsync()
+    {
+        var duplicate = _cars.Any(car =>
+            car.Id != _draft.Id
+            && string.Equals(
+                car.RegistrationNumber.Trim(),
+                _draft.RegistrationNumber.Trim(),
+                StringComparison.OrdinalIgnoreCase));
+
+        if (duplicate)
+        {
+            _formError = "A car with this registration number already exists.";
+            return;
+        }
+
+        _saving = true;
+        _formError = null;
+        try
+        {
+            if (_editing)
+            {
+                await CarsApi.UpdateCarAsync(_draft);
+                SetMessage("Car details updated successfully.");
+            }
+            else
+            {
+                await CarsApi.AddCarAsync(_draft);
+                SetMessage("The new car was added to the fleet.");
+            }
+
+            _showForm = false;
+            await LoadAsync();
+            AppState.NotifyDataChanged();
+        }
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void OpenDelete(Car car) => _carToDelete = car;
+    private void CancelDelete() => _carToDelete = null;
+    private void CloseForm() => _showForm = false;
+
+    private async Task DeleteCarAsync()
+    {
+        if (_carToDelete is null)
+        {
+            return;
+        }
+
+        _deleting = true;
+        try
+        {
+            await CarsApi.DeleteCarAsync(_carToDelete.Id);
+            SetMessage("The car was removed from the fleet.");
+            _carToDelete = null;
+            await LoadAsync();
+            AppState.NotifyDataChanged();
+        }
+        catch (ApiException ex)
+        {
+            _carToDelete = null;
+            SetMessage(ex.Message, "danger");
+        }
+        finally
+        {
+            _deleting = false;
+        }
+    }
+
+    private void SetMessage(string message, string tone = "success")
+    {
+        _message = message;
+        _messageTone = tone;
+    }
+
+    private bool IsAvailable(Car car) =>
+        car.Available && !_bookings.Any(booking =>
+            booking.CarId == car.Id
+            && booking.StartDate.Date <= DateTime.Today
+            && booking.EndDate.Date >= DateTime.Today);
+}
